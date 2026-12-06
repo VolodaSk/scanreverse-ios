@@ -34,7 +34,7 @@ final class AppState: ObservableObject {
     @Published var alert: String? = nil
     @Published var canUndo = false
     @Published var showEdges = false { didSet { ctrl.setEdges(showEdges) } }
-    @Published var ambientOcc = true { didSet { ctrl.setAO(ambientOcc) } }
+    @Published var ambientOcc = false { didSet { ctrl.setAO(ambientOcc) } }
 
     private var undoMesh: Mesh? = nil
     var fileName = "sken"
@@ -106,8 +106,9 @@ final class AppState: ObservableObject {
         let m = ctrl.mesh
         let (lo, hi) = m.bounds()
         let s = hi - lo
-        info = String(format: "%@\n%d bodů, %d trojúhelníků\nRozměr %.1f × %.1f × %.1f mm",
-                      fileName, m.v.count, m.triCount, s.x, s.y, s.z)
+        info = String(format: "%@\n%ld bodů, %@\nRozměr %.1f × %.1f × %.1f mm",
+                      fileName, m.v.count, m.isCloud ? "mračno bodů (bez sítě)" : "\(m.triCount) trojúhelníků",
+                      s.x, s.y, s.z)
         selCount = ctrl.selectedCount
     }
 

@@ -80,20 +80,20 @@ final class SceneController {
         let key = SCNNode()
         key.light = SCNLight()
         key.light!.type = .directional
-        key.light!.intensity = 750
+        key.light!.intensity = 620
         key.simdEulerAngles = SIMD3<Float>(-0.6, -0.5, 0)
         cameraNode.addChildNode(key)
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light!.type = .directional
-        fill.light!.intensity = 260
+        fill.light!.intensity = 220
         fill.simdEulerAngles = SIMD3<Float>(0.5, 0.7, 0)
         cameraNode.addChildNode(fill)
         scene.rootNode.addChildNode(cameraNode)
         let amb = SCNNode()
         amb.light = SCNLight()
         amb.light!.type = .ambient
-        amb.light!.intensity = 140
+        amb.light!.intensity = 110
         scene.rootNode.addChildNode(amb)
         edgeNode.isHidden = true
         meshNode.addChildNode(edgeNode)
@@ -129,9 +129,12 @@ final class SceneController {
             let idx = (0..<UInt32(m.v.count)).map { $0 }
             let e = SCNGeometryElement(data: idx.withUnsafeBytes { Data($0) }, primitiveType: .point,
                                        primitiveCount: idx.count, bytesPerIndex: 4)
-            e.pointSize = 3
-            e.minimumPointScreenSpaceRadius = 1.5
-            e.maximumPointScreenSpaceRadius = 4
+            // velikost bodu podle hustoty mračna (aby nevznikaly velké čtverce ani díry)
+            let (lo, hi) = m.bounds()
+            let sp = m.spacing > 0 ? m.spacing : simd_length(hi - lo) / 400
+            e.pointSize = CGFloat(sp * 1.8)
+            e.minimumPointScreenSpaceRadius = 1
+            e.maximumPointScreenSpaceRadius = 5
             elem = e
         } else {
             elem = SCNGeometryElement(data: m.f.withUnsafeBytes { Data($0) }, primitiveType: .triangles,
@@ -160,7 +163,7 @@ final class SceneController {
         mat.diffuse.contents = UIColor.white
         mat.specular.contents = UIColor(white: 0.18, alpha: 1)
         mat.shininess = 0.25
-        mat.lightingModel = mesh.isCloud ? .constant : .blinn
+        mat.lightingModel = .blinn          // i mračno má normály (odhad z okolí), takže je stínované
         mat.isDoubleSided = true
         g.materials = [mat]
         meshNode.geometry = g
@@ -191,8 +194,8 @@ final class SceneController {
     func setAO(_ on: Bool) {
         guard let cam = cameraNode.camera else { return }
         let (lo, hi) = mesh.bounds()
-        cam.screenSpaceAmbientOcclusionIntensity = on ? 1.6 : 0
-        cam.screenSpaceAmbientOcclusionRadius = CGFloat(max(simd_length(hi - lo) * 0.015, 0.1))
+        cam.screenSpaceAmbientOcclusionIntensity = (on && !mesh.isCloud) ? 1.0 : 0
+        cam.screenSpaceAmbientOcclusionRadius = CGFloat(max(simd_length(hi - lo) * 0.004, 0.1))
         cam.screenSpaceAmbientOcclusionBias = 0.03
         cam.screenSpaceAmbientOcclusionDepthThreshold = CGFloat(max(simd_length(hi - lo) * 0.01, 0.1))
     }

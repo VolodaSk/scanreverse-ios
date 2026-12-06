@@ -32,6 +32,65 @@ struct Mesh {
         n = nn
     }
 
+    /// Průměrná vzdálenost sousedních bodů (pro velikost bodů mračna).
+    var spacing: Float = 0
+
+    /// Normály mračna bodů z okolí (PCA na mřížce), otočené od středu ven – kvůli stínování.
+    mutating func estimateCloudNormals() {
+        n = [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: v.count)
+        guard v.count >= 8 else { return }
+        let (lo, hi) = bounds()
+        let ext = simd_max(hi - lo, SIMD3(repeating: 1e-6))
+        // odhad rozteče: povrch ~ součet dvou největších stěn obalu
+        let s2 = [ext.x * ext.y, ext.y * ext.z, ext.x * ext.z].sorted()
+        var h = sqrt((s2[2] + s2[1]) / Float(v.count))
+        h = max(h, simd_length(ext) * 1e-5)
+        let cell = h * 2.5
+        var grid = [SIMD3<Int32>: [Int32]]()
+        grid.reserveCapacity(v.count / 4)
+        func key(_ p: SIMD3<Float>) -> SIMD3<Int32> {
+            let q = (p - lo) / cell
+            return SIMD3(Int32(q.x), Int32(q.y), Int32(q.z))
+        }
+        for (i, p) in v.enumerated() { grid[key(p), default: []].append(Int32(i)) }
+        let center = (lo + hi) / 2
+        var nnSum: Float = 0, nnCnt = 0
+        for i in 0..<v.count {
+            let p = v[i], k = key(p)
+            var c = SIMD3<Float>(0, 0, 0), cnt: Float = 0
+            var xx: Float = 0, xy: Float = 0, xz: Float = 0, yy: Float = 0, yz: Float = 0, zz: Float = 0
+            var best: Float = .infinity
+            for dx in Int32(-1)...1 { for dy in Int32(-1)...1 { for dz in Int32(-1)...1 {
+                guard let arr = grid[k &+ SIMD3(dx, dy, dz)] else { continue }
+                for jj in arr.prefix(40) {
+                    let q = v[Int(jj)]
+                    let d = q - p
+                    let dd = simd_length_squared(d)
+                    if dd > cell * cell { continue }
+                    if Int(jj) != i && dd < best { best = dd }
+                    c += d; cnt += 1
+                    xx += d.x * d.x; xy += d.x * d.y; xz += d.x * d.z
+                    yy += d.y * d.y; yz += d.y * d.z; zz += d.z * d.z
+                }
+            }}}
+            if best.isFinite && i % 7 == 0 { nnSum += sqrt(best); nnCnt += 1 }
+            guard cnt >= 4 else { continue }
+            let m = c / cnt
+            let C = simd_float3x3(columns: (
+                SIMD3(xx / cnt - m.x * m.x, xy / cnt - m.x * m.y, xz / cnt - m.x * m.z),
+                SIMD3(xy / cnt - m.x * m.y, yy / cnt - m.y * m.y, yz / cnt - m.y * m.z),
+                SIMD3(xz / cnt - m.x * m.z, yz / cnt - m.y * m.z, zz / cnt - m.z * m.z)))
+            // nejmenší vlastní vektor = inverzní mocninná metoda na (tr·I − C)
+            let tr = C[0][0] + C[1][1] + C[2][2] + 1e-12
+            let B = simd_float3x3(diagonal: SIMD3(repeating: tr)) - C
+            var e = SIMD3<Float>(0.577, 0.577, 0.577)
+            for _ in 0..<12 { e = simd_normalize(B * e) }
+            if simd_dot(e, p - center) < 0 { e = -e }
+            n[i] = e
+        }
+        spacing = nnCnt > 0 ? nnSum / Float(nnCnt) : h
+    }
+
     func bounds() -> (SIMD3<Float>, SIMD3<Float>) {
         guard var lo = v.first else { return (.zero, .zero) }
         var hi = lo
@@ -65,7 +124,7 @@ struct Mesh {
                 while Int(t) < v.count { out.append(v[Int(t)]); t += step }
                 m.v = out
             }
-            m.computeNormals()
+            m.estimateCloudNormals()
             return m
         }
         var cell = diag * 1e-6
