@@ -66,7 +66,28 @@ final class SceneController {
     private var origin = SIMD3<Float>(0, 0, 0)
     private var lastColor: CFTimeInterval = 0
 
-    static let base: (UInt8, UInt8, UInt8) = (196, 190, 176)
+    static let base: (UInt8, UInt8, UInt8) = (200, 194, 180)
+    var flatShading = true
+
+    /// Vlastní stínování ve fragment shaderu – nezávisí na světlech SceneKitu.
+    /// Plošky: normála z derivací polohy (každý trojúhelník jedna barva), jinak normála z vrcholů.
+    static func shader(flat: Bool) -> String {
+        let normal = flat
+            ? "float3 n = normalize(cross(dfdx(p), dfdy(p)));"
+            : "float3 n = normalize(_surface.normal);"
+        return """
+        #pragma body
+        float3 p = _surface.position;
+        \(normal)
+        if (dot(n, -p) < 0.0) { n = -n; }
+        float3 L1 = normalize(float3(-0.45, 0.65, 0.6));
+        float3 L2 = normalize(float3(0.6, -0.35, 0.7));
+        float d = 0.16 + 0.70 * max(dot(n, L1), 0.0) + 0.22 * max(dot(n, L2), 0.0);
+        _output.color.rgb = _surface.diffuse.rgb * d;
+        """
+    }
+
+    func setFlat(_ on: Bool) { flatShading = on; rebuildGeometry() }
     static let red: (UInt8, UInt8, UInt8) = (255, 45, 45)
 
     init() {
@@ -161,9 +182,8 @@ final class SceneController {
         let g = SCNGeometry(sources: srcs, elements: [elem])
         let mat = SCNMaterial()
         mat.diffuse.contents = UIColor.white
-        mat.specular.contents = UIColor(white: 0.18, alpha: 1)
-        mat.shininess = 0.25
-        mat.lightingModel = .blinn          // i mračno má normály (odhad z okolí), takže je stínované
+        mat.lightingModel = .constant       // stínování dělá shader (spolehlivě na každém iPadu)
+        mat.shaderModifiers = [.fragment: Self.shader(flat: flatShading && !mesh.isCloud)]
         mat.isDoubleSided = true
         g.materials = [mat]
         meshNode.geometry = g

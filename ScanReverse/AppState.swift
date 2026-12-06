@@ -35,6 +35,7 @@ final class AppState: ObservableObject {
     @Published var canUndo = false
     @Published var showEdges = false { didSet { ctrl.setEdges(showEdges) } }
     @Published var ambientOcc = false { didSet { ctrl.setAO(ambientOcc) } }
+    @Published var flatShading = true { didSet { ctrl.setFlat(flatShading) } }
 
     private var undoMesh: Mesh? = nil
     var fileName = "sken"

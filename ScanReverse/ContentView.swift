@@ -153,6 +153,7 @@ struct SidePanel: View {
 
                 GroupBox("Pohled") {
                     VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Plošky (ploché stínování)", isOn: $st.flatShading)
                         Toggle("Hrany sítě (trojúhelníky)", isOn: $st.showEdges)
                         Toggle("Stínování záhybů", isOn: $st.ambientOcc)
                         Button { st.ctrl.fitView() } label: { Label("Přizpůsobit", systemImage: "arrow.up.left.and.arrow.down.right") }
@@ -160,7 +161,7 @@ struct SidePanel: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Text("ScanReverse pro iPad 0.2.1").font(.caption2).foregroundColor(.secondary)
+                Text("ScanReverse pro iPad 0.2.2").font(.caption2).foregroundColor(.secondary)
             }
             .padding(12)
         }
