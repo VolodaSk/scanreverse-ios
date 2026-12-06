@@ -42,14 +42,37 @@ final class AppState: ObservableObject {
                                            ("Původní (bez zjednodušení)", 0)]
 
     // ---------- soubor ----------
-    func open(_ url: URL) {
+    /// Soubor z aplikace Soubory (OneDrive, iCloud…) může být jen odkaz – stáhne ho a zkopíruje k aplikaci.
+    static func localCopy(_ url: URL) throws -> URL {
         let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("import", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dst = dir.appendingPathComponent(url.lastPathComponent)
+        var cerr: NSError? = nil
+        var inner: Error? = nil
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &cerr) { u in
+            do { try FileManager.default.copyItem(at: u, to: dst) } catch { inner = error }
+        }
+        if let e = cerr { throw e }
+        if let e = inner { throw e }
+        return dst
+    }
+
+    func open(_ url: URL) {
         let tgt = target
         fileName = url.deletingPathExtension().lastPathComponent
         busy = "Načítám a zjednodušuji \(url.lastPathComponent)…"
+        // přístup k souboru je nutné začít hned (ještě na hlavním vlákně), kopie pak na pozadí
+        let ok = url.startAccessingSecurityScopedResource()
         DispatchQueue.global(qos: .userInitiated).async {
             let res: Result<Mesh, Error>
-            do { res = .success(try MeshIO.load(url: url, targetTris: tgt)) } catch { res = .failure(error) }
+            do {
+                let local = try AppState.localCopy(url)
+                res = .success(try MeshIO.load(url: local, targetTris: tgt))
+                try? FileManager.default.removeItem(at: local)
+            } catch { res = .failure(error) }
             if ok { url.stopAccessingSecurityScopedResource() }
             DispatchQueue.main.async {
                 self.busy = nil

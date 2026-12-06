@@ -157,7 +157,7 @@ struct SidePanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Text("ScanReverse pro iPad 0.1").font(.caption2).foregroundColor(.secondary)
+                Text("ScanReverse pro iPad 0.1.1").font(.caption2).foregroundColor(.secondary)
             }
             .padding(12)
         }
