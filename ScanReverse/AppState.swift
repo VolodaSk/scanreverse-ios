@@ -33,6 +33,8 @@ final class AppState: ObservableObject {
     @Published var exportDoc = STLDocument(data: Data())
     @Published var alert: String? = nil
     @Published var canUndo = false
+    @Published var showEdges = false { didSet { ctrl.setEdges(showEdges) } }
+    @Published var ambientOcc = true { didSet { ctrl.setAO(ambientOcc) } }
 
     private var undoMesh: Mesh? = nil
     var fileName = "sken"
@@ -83,6 +85,8 @@ final class AppState: ObservableObject {
                     self.features = []
                     self.ctrl.showFeatures([], highlight: nil)
                     self.ctrl.setMesh(m)
+                    self.ctrl.setEdges(self.showEdges)
+                    self.ctrl.setAO(self.ambientOcc)
                     self.hasMesh = true
                     self.updateInfo()
                 case .failure(let e):

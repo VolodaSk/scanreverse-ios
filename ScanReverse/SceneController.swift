@@ -51,6 +51,7 @@ final class PencilSCNView: SCNView {
 final class SceneController {
     let scene = SCNScene()
     let meshNode = SCNNode()
+    let edgeNode = SCNNode()          // hrany sítě (drátový model) nad povrchem
     let featureRoot = SCNNode()
     let cameraNode = SCNNode()
     weak var view: PencilSCNView?
@@ -65,7 +66,7 @@ final class SceneController {
     private var origin = SIMD3<Float>(0, 0, 0)
     private var lastColor: CFTimeInterval = 0
 
-    static let base: (UInt8, UInt8, UInt8) = (216, 208, 190)
+    static let base: (UInt8, UInt8, UInt8) = (196, 190, 176)
     static let red: (UInt8, UInt8, UInt8) = (255, 45, 45)
 
     init() {
@@ -75,16 +76,27 @@ final class SceneController {
         cam.automaticallyAdjustsZRange = true
         cam.fieldOfView = 40
         cameraNode.camera = cam
-        let light = SCNLight()
-        light.type = .directional
-        light.intensity = 800
-        cameraNode.light = light                    // světlo jde s kamerou
+        // světla jdou s kamerou, ale svítí šikmo (shora zleva + slabší zprava zdola), aby byl vidět tvar
+        let key = SCNNode()
+        key.light = SCNLight()
+        key.light!.type = .directional
+        key.light!.intensity = 750
+        key.simdEulerAngles = SIMD3<Float>(-0.6, -0.5, 0)
+        cameraNode.addChildNode(key)
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light!.type = .directional
+        fill.light!.intensity = 260
+        fill.simdEulerAngles = SIMD3<Float>(0.5, 0.7, 0)
+        cameraNode.addChildNode(fill)
         scene.rootNode.addChildNode(cameraNode)
         let amb = SCNNode()
         amb.light = SCNLight()
         amb.light!.type = .ambient
-        amb.light!.intensity = 350
+        amb.light!.intensity = 140
         scene.rootNode.addChildNode(amb)
+        edgeNode.isHidden = true
+        meshNode.addChildNode(edgeNode)
     }
 
     func attach(_ v: PencilSCNView) {
@@ -127,6 +139,7 @@ final class SceneController {
         }
         buildGrid()
         rebuildGeometry()
+        buildEdges()
         if fit { fitView() }
     }
 
@@ -145,12 +158,43 @@ final class SceneController {
         let g = SCNGeometry(sources: srcs, elements: [elem])
         let mat = SCNMaterial()
         mat.diffuse.contents = UIColor.white
-        mat.specular.contents = UIColor(white: 0.25, alpha: 1)
+        mat.specular.contents = UIColor(white: 0.18, alpha: 1)
+        mat.shininess = 0.25
         mat.lightingModel = mesh.isCloud ? .constant : .blinn
         mat.isDoubleSided = true
         g.materials = [mat]
         meshNode.geometry = g
         lastColor = CACurrentMediaTime()
+    }
+
+    private func buildEdges() {
+        guard let vSrc, let elem else { edgeNode.geometry = nil; return }
+        if !mesh.isCloud {   // hrany: stejná síť jako čáry, kousek nad povrchem (proti problikávání)
+            let eg = SCNGeometry(sources: nSrc != nil ? [vSrc, nSrc!] : [vSrc], elements: [elem])
+            let em = SCNMaterial()
+            em.diffuse.contents = UIColor(white: 0.18, alpha: 1)
+            em.lightingModel = .constant
+            em.fillMode = .lines
+            em.isDoubleSided = true
+            let (lo, hi) = mesh.bounds()
+            let off = max(simd_length(hi - lo) * 0.0004, 1e-4)
+            em.shaderModifiers = [.geometry: String(format: "_geometry.position.xyz += _geometry.normal * %.6f;", Double(off))]
+            eg.materials = [em]
+            edgeNode.geometry = eg
+        } else {
+            edgeNode.geometry = nil
+        }
+    }
+
+    func setEdges(_ on: Bool) { edgeNode.isHidden = !on }
+
+    func setAO(_ on: Bool) {
+        guard let cam = cameraNode.camera else { return }
+        let (lo, hi) = mesh.bounds()
+        cam.screenSpaceAmbientOcclusionIntensity = on ? 1.6 : 0
+        cam.screenSpaceAmbientOcclusionRadius = CGFloat(max(simd_length(hi - lo) * 0.015, 0.1))
+        cam.screenSpaceAmbientOcclusionBias = 0.03
+        cam.screenSpaceAmbientOcclusionDepthThreshold = CGFloat(max(simd_length(hi - lo) * 0.01, 0.1))
     }
 
     func fitView() {

@@ -152,12 +152,15 @@ struct SidePanel: View {
                 }
 
                 GroupBox("Pohled") {
-                    Button { st.ctrl.fitView() } label: { Label("Přizpůsobit", systemImage: "arrow.up.left.and.arrow.down.right") }
-                        .buttonStyle(.bordered).disabled(!st.hasMesh)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Hrany sítě (trojúhelníky)", isOn: $st.showEdges)
+                        Toggle("Stínování záhybů", isOn: $st.ambientOcc)
+                        Button { st.ctrl.fitView() } label: { Label("Přizpůsobit", systemImage: "arrow.up.left.and.arrow.down.right") }
+                            .buttonStyle(.bordered).disabled(!st.hasMesh)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Text("ScanReverse pro iPad 0.1.1").font(.caption2).foregroundColor(.secondary)
+                Text("ScanReverse pro iPad 0.2").font(.caption2).foregroundColor(.secondary)
             }
             .padding(12)
         }
