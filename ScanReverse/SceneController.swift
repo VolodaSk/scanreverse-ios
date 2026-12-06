@@ -77,13 +77,21 @@ final class SceneController {
         let L2 = simd_normalize(SIMD3<Float>(-0.8, 0.1, 0.55))
         let L3 = simd_normalize(SIMD3<Float>(0.2, -0.5, -0.85))
         let hasN = mesh.n.count == mesh.v.count
-        shade = (0..<mesh.v.count).map { i in
-            guard hasN else { return 0.85 }
-            let n = mesh.n[i]
-            if simd_length_squared(n) < 0.5 { return 0.6 }
-            let d = min(0.22 + 0.55 * abs(simd_dot(n, L1)) + 0.28 * abs(simd_dot(n, L2)) + 0.12 * abs(simd_dot(n, L3)), 1)
-            return pow(d, 1.6)   // víc kontrastu (barvy se na displeji ještě zesvětlí)
+        var out = [Float](repeating: 0.85, count: mesh.v.count)
+        if hasN {
+            for i in 0..<mesh.v.count {
+                let n = mesh.n[i]
+                if simd_length_squared(n) < 0.5 { out[i] = 0.6; continue }
+                let a1: Float = abs(simd_dot(n, L1))
+                let a2: Float = abs(simd_dot(n, L2))
+                let a3: Float = abs(simd_dot(n, L3))
+                var d: Float = 0.22 + 0.55 * a1
+                d += 0.28 * a2
+                d += 0.12 * a3
+                out[i] = pow(min(d, 1), 1.6)   // víc kontrastu (barvy se na displeji ještě zesvětlí)
+            }
         }
+        shade = out
     }
 
     static let red: (UInt8, UInt8, UInt8) = (255, 45, 45)
