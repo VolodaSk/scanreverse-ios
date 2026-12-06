@@ -35,7 +35,7 @@ final class AppState: ObservableObject {
     @Published var canUndo = false
     @Published var showEdges = false { didSet { ctrl.setEdges(showEdges) } }
     @Published var ambientOcc = false { didSet { ctrl.setAO(ambientOcc) } }
-    @Published var flatShading = true { didSet { ctrl.setFlat(flatShading) } }
+    @Published var stdPlanes = false { didSet { ctrl.showStdPlanes(stdPlanes) } }
 
     private var undoMesh: Mesh? = nil
     var fileName = "sken"
@@ -88,6 +88,7 @@ final class AppState: ObservableObject {
                     self.ctrl.setMesh(m)
                     self.ctrl.setEdges(self.showEdges)
                     self.ctrl.setAO(self.ambientOcc)
+                    self.ctrl.showStdPlanes(self.stdPlanes)
                     self.hasMesh = true
                     self.updateInfo()
                 case .failure(let e):

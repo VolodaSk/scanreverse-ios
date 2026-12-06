@@ -53,6 +53,7 @@ final class SceneController {
     let meshNode = SCNNode()
     let edgeNode = SCNNode()          // hrany sítě (drátový model) nad povrchem
     let featureRoot = SCNNode()
+    let stdPlanes = SCNNode()        // Přední / Horní / Pravá rovina (jako v SolidWorks)
     let cameraNode = SCNNode()
     weak var view: PencilSCNView?
 
@@ -67,32 +68,30 @@ final class SceneController {
     private var lastColor: CFTimeInterval = 0
 
     static let base: (UInt8, UInt8, UInt8) = (200, 194, 180)
-    var flatShading = true
+    private var shade: [Float] = []
 
-    /// Vlastní stínování ve fragment shaderu – nezávisí na světlech SceneKitu.
-    /// Plošky: normála z derivací polohy (každý trojúhelník jedna barva), jinak normála z vrcholů.
-    static func shader(flat: Bool) -> String {
-        let normal = flat
-            ? "float3 n = normalize(cross(dfdx(p), dfdy(p)));"
-            : "float3 n = normalize(_surface.normal);"
-        return """
-        #pragma body
-        float3 p = _surface.position;
-        \(normal)
-        if (dot(n, -p) < 0.0) { n = -n; }
-        float3 L1 = normalize(float3(-0.45, 0.65, 0.6));
-        float3 L2 = normalize(float3(0.6, -0.35, 0.7));
-        float d = 0.16 + 0.70 * max(dot(n, L1), 0.0) + 0.22 * max(dot(n, L2), 0.0);
-        _output.color.rgb = _surface.diffuse.rgb * d;
-        """
+    /// Stínování „zapečené“ do barev vrcholů: nezávisí na světlech ani shaderech, takže funguje na každém iPadu.
+    /// Světla jsou pevně vůči modelu, abs() = obě strany plochy jsou vidět.
+    private func computeShade() {
+        let L1 = simd_normalize(SIMD3<Float>(0.35, 0.85, 0.45))
+        let L2 = simd_normalize(SIMD3<Float>(-0.8, 0.1, 0.55))
+        let L3 = simd_normalize(SIMD3<Float>(0.2, -0.5, -0.85))
+        let hasN = mesh.n.count == mesh.v.count
+        shade = (0..<mesh.v.count).map { i in
+            guard hasN else { return 0.85 }
+            let n = mesh.n[i]
+            if simd_length_squared(n) < 0.5 { return 0.6 }
+            let d = min(0.22 + 0.55 * abs(simd_dot(n, L1)) + 0.28 * abs(simd_dot(n, L2)) + 0.12 * abs(simd_dot(n, L3)), 1)
+            return pow(d, 1.6)   // víc kontrastu (barvy se na displeji ještě zesvětlí)
+        }
     }
 
-    func setFlat(_ on: Bool) { flatShading = on; rebuildGeometry() }
     static let red: (UInt8, UInt8, UInt8) = (255, 45, 45)
 
     init() {
         scene.rootNode.addChildNode(meshNode)
         scene.rootNode.addChildNode(featureRoot)
+        scene.rootNode.addChildNode(stdPlanes)
         let cam = SCNCamera()
         cam.automaticallyAdjustsZRange = true
         cam.fieldOfView = 40
@@ -162,6 +161,7 @@ final class SceneController {
                                       primitiveCount: m.triCount, bytesPerIndex: 4)
         }
         buildGrid()
+        computeShade()
         rebuildGeometry()
         buildEdges()
         if fit { fitView() }
@@ -170,9 +170,11 @@ final class SceneController {
     func rebuildGeometry() {
         guard let vSrc, let elem else { meshNode.geometry = nil; return }
         var c = [UInt8](repeating: 255, count: mesh.v.count * 4)
+        let hasShade = shade.count == mesh.v.count
         for i in 0..<mesh.v.count {
             let col = sel[i] ? Self.red : Self.base
-            c[4 * i] = col.0; c[4 * i + 1] = col.1; c[4 * i + 2] = col.2
+            let k = hasShade ? shade[i] : 1
+            c[4 * i] = UInt8(Float(col.0) * k); c[4 * i + 1] = UInt8(Float(col.1) * k); c[4 * i + 2] = UInt8(Float(col.2) * k)
         }
         let cSrc = SCNGeometrySource(data: Data(c), semantic: .color, vectorCount: mesh.v.count,
                                      usesFloatComponents: false, componentsPerVector: 4, bytesPerComponent: 1,
@@ -182,8 +184,7 @@ final class SceneController {
         let g = SCNGeometry(sources: srcs, elements: [elem])
         let mat = SCNMaterial()
         mat.diffuse.contents = UIColor.white
-        mat.lightingModel = .constant       // stínování dělá shader (spolehlivě na každém iPadu)
-        mat.shaderModifiers = [.fragment: Self.shader(flat: flatShading && !mesh.isCloud)]
+        mat.lightingModel = .constant       // stínování je zapečené v barvách vrcholů (computeShade)
         mat.isDoubleSided = true
         g.materials = [mat]
         meshNode.geometry = g
@@ -206,6 +207,40 @@ final class SceneController {
             edgeNode.geometry = eg
         } else {
             edgeNode.geometry = nil
+        }
+    }
+
+    /// Výchozí roviny v počátku, velikost podle skenu.
+    func showStdPlanes(_ on: Bool) {
+        stdPlanes.childNodes.forEach { $0.removeFromParentNode() }
+        guard on else { return }
+        let (lo, hi) = mesh.bounds()
+        let sz = CGFloat(max(simd_length(hi - lo) * 0.6, 10))
+        let defs: [(String, SIMD3<Float>, UIColor)] = [
+            ("Přední", SIMD3(0, 0, 0), UIColor(red: 0.35, green: 0.6, blue: 1, alpha: 0.18)),
+            ("Horní", SIMD3(-Float.pi / 2, 0, 0), UIColor(red: 0.35, green: 1, blue: 0.5, alpha: 0.18)),
+            ("Pravá", SIMD3(0, Float.pi / 2, 0), UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 0.18))]
+        for (_, rot, col) in defs {
+            let g = SCNPlane(width: sz, height: sz)
+            let m = SCNMaterial()
+            m.diffuse.contents = col
+            m.lightingModel = .constant
+            m.isDoubleSided = true
+            m.writesToDepthBuffer = false
+            m.blendMode = .alpha
+            g.materials = [m]
+            let node = SCNNode(geometry: g)
+            node.simdEulerAngles = rot
+            node.renderingOrder = 5
+            stdPlanes.addChildNode(node)
+            let edge = SCNNode(geometry: SCNBox(width: sz, height: sz, length: 0, chamferRadius: 0))
+            let em = SCNMaterial()
+            em.diffuse.contents = col.withAlphaComponent(0.9)
+            em.fillMode = .lines
+            em.lightingModel = .constant
+            edge.geometry?.materials = [em]
+            edge.simdEulerAngles = rot
+            stdPlanes.addChildNode(edge)
         }
     }
 
